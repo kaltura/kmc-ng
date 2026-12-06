@@ -1915,6 +1915,7 @@
                     "reachOrderExtendedAudioDescriptions": "Extended audio descriptions",
                     "reachOrderAlignment": "Transcript alignment",
                     "reachOrderDubbing": "Dubbing",
+                    "reachOrderSignLanguage": "Sign language",
                     "label": "Label",
                     "id": "ID",
                     "type": "File Type",
