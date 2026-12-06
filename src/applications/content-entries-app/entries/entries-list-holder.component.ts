@@ -176,6 +176,10 @@ export class EntriesListHolderComponent implements OnInit, OnDestroy {
               label: this._appLocalization.get('applications.content.entryDetails.captions.reachOrderDubbing'),
               commandName: 'dubbing',
           }] : []),
+          ...(catalogItems.find(item => item.serviceFeature === KalturaVendorServiceFeature.signLanguage) ? [{
+              label: this._appLocalization.get('applications.content.entryDetails.captions.reachOrderSignLanguage'),
+              commandName: 'signLanguage',
+          }] : []),
 
       ];
       // remove enrich menu item if the items array is empty
@@ -396,6 +400,7 @@ export class EntriesListHolderComponent implements OnInit, OnDestroy {
       case 'audioOrder':
       case 'alignmentOrder':
       case 'dubbing':
+      case 'signLanguage':
       case 'extendedAudioOrder':
             this.openContentLabPage(entry, action);
             break;
