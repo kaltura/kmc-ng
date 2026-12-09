@@ -6,6 +6,7 @@ import { KalturaSourceType } from 'kaltura-ngx-client';
 import { KalturaMediaType } from 'kaltura-ngx-client';
 import { BrowserService } from 'app-shared/kmc-shell/providers';
 import { EntryDetailsWidget } from './entry-details-widget.service';
+import { isHashed } from 'app-shared/kmc-shared';
 
 export interface EntryDetailsKalturaMediaEntry extends KalturaMediaEntry {
   recordedEntryId?: string
@@ -49,6 +50,13 @@ export class EntryDetails implements OnInit, OnDestroy {
 			data => {
 				if (data) {
 					this._currentEntry = data;
+                    if (isHashed(this._currentEntry.userId)) {
+                        const hashedUserId = this._currentEntry.userId;
+                        this._currentEntry.userId = '';
+                        this._widgetService.getUserById(this._currentEntry.userId).subscribe(user => {
+                            this._currentEntry.userId = user?.email || user?.fullName || user?.screenName || user?.id || hashedUserId;
+                        });
+                    }
 					this._entryHasContent = this._currentEntry.status.toString() !== KalturaEntryStatus.noContent.toString();
 					this._entryReady = this._currentEntry.status.toString() === KalturaEntryStatus.ready.toString();
 					const sourceType = this._currentEntry.sourceType.toString();

@@ -2,12 +2,13 @@ import { Injectable } from '@angular/core';
 import {
     EntryWidget
 } from '../entry-widget';
-import { KalturaClient } from 'kaltura-ngx-client';
+import {KalturaClient, KalturaUser, UserGetAction} from 'kaltura-ngx-client';
 import { AppAuthentication } from 'app-shared/kmc-shell';
 import { subApplicationsConfig } from 'config/sub-applications';
 import { KalturaMediaEntry } from 'kaltura-ngx-client';
 import { KalturaSourceType } from 'kaltura-ngx-client';
 import {KalturaLogger} from '@kaltura-ng/kaltura-logger';
+import {Observable} from 'rxjs';
 
 @Injectable()
 export class EntryDetailsWidget extends EntryWidget
@@ -15,7 +16,7 @@ export class EntryDetailsWidget extends EntryWidget
     public _landingPage : string;
 
     constructor(
-                kalturaServerClient: KalturaClient,
+                private kalturaServerClient: KalturaClient,
                 private appAuthentication: AppAuthentication,
                 logger: KalturaLogger)
 
@@ -45,5 +46,9 @@ export class EntryDetailsWidget extends EntryWidget
             }
         }
         this._landingPage = landingPage;
+    }
+
+    public getUserById(userId: string): Observable<KalturaUser> {
+        return this.kalturaServerClient.request(new UserGetAction({ userId }));
     }
 }
