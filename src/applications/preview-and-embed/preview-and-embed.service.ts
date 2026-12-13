@@ -23,6 +23,7 @@ export type EmbedConfig = {
     serverUri: string;
     playerConfig: string;
     isPlaylist?: boolean;
+    isPath?: boolean; // interactive video path (RAPT) playlist
     widgetId?: string;
 }
 
@@ -48,6 +49,7 @@ export type EmbedParams = {
     htmlContent?: string;
     embedParameters?: any;
     isPlaylist?: boolean;
+    isPath?: boolean;
 }
 
 @Injectable()
@@ -57,12 +59,12 @@ export class PreviewEmbedService {
                 private _permissionsService: KMCPermissionsService) {
 	}
 
-	listPlayers(isPlaylist: boolean = false): Observable<KalturaUiConfListResponse>{
+	listPlayers(isPlaylist: boolean = false, isPath: boolean = false): Observable<KalturaUiConfListResponse>{
 
         // allow both v2 and v7 players
 		let tags = isPlaylist ? 'playlist,kalturaPlayerJs' : 'player';
-        if (!this._permissionsService.hasPermission(KMCPermissions.FEATURE_ENABLE_V2_PLAYER)) {
-            tags = 'kalturaPlayerJs'; // v7 only
+        if (isPath || !this._permissionsService.hasPermission(KMCPermissions.FEATURE_ENABLE_V2_PLAYER)) {
+            tags = 'kalturaPlayerJs'; // v7 only (interactive video paths are supported by v7 players only)
         }
 
 		const filter = new KalturaUiConfFilter({
@@ -79,7 +81,7 @@ export class PreviewEmbedService {
 
 		let responseProfile: KalturaDetachedResponseProfile = new KalturaDetachedResponseProfile({
 			type: KalturaResponseProfileType.includeFields,
-			fields: 'id,name,html5Url,createdAt,updatedAt,width,height,tags,objType'
+			fields: 'id,name,html5Url,createdAt,updatedAt,width,height,tags,objType' + (isPath ? ',confVars' : '')
 		});
 
 		return this._kalturaClient.request(new UiConfListAction({filter, pager}).setRequestOptions({
@@ -193,6 +195,8 @@ kWidget.thumbEmbed({
 
 	generateV3EmbedCode(config: any, isPreview: boolean, poster = ''): string | EmbedParams {
         const rnd = Math.floor(Math.random() * 1000000000);
+        // interactive video paths: have the server set up the iframe player using PathKalturaPlayer
+        const pathIframeType = config.isPath ? '&iframeEmbedType=rapt' : '';
         if (isPreview) {
             let scriptUrl = null;
             let htmlContent = null;
@@ -205,7 +209,7 @@ kWidget.thumbEmbed({
                     embedParameters = {targetId: `kaltura_player_${rnd}`, partnerId: config.pid, uiconf_id: config.uiConfId, entry_id: config.entryId, poster, playerConfig: config.playerConfig};
                     break;
                 case 'iframe':
-                    htmlContent = config.isPlaylist ? `<iframe type="text/javascript" src='${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}?iframeembed=true&playlist_id=${config.entryId}${config.playerConfig}' style="width: ${config.width}; height: ${config.height}" allowfullscreen webkitallowfullscreen mozAllowFullScreen allow="autoplay *; fullscreen *; encrypted-media *" frameborder="0"></iframe>` :
+                    htmlContent = config.isPlaylist ? `<iframe type="text/javascript" src='${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}?iframeembed=true&playlist_id=${config.entryId}${pathIframeType}${config.playerConfig}' style="width: ${config.width}; height: ${config.height}" allowfullscreen webkitallowfullscreen mozAllowFullScreen allow="autoplay *; fullscreen *; encrypted-media *" frameborder="0"></iframe>` :
                         `<iframe type="text/javascript" src='${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}?iframeembed=true&entry_id=${config.entryId}${config.playerConfig}' style="width: ${config.width}; height: ${config.height}" allowfullscreen webkitallowfullscreen mozAllowFullScreen allow="autoplay *; fullscreen *; encrypted-media *" frameborder="0"></iframe>`;
                     break;
                 case 'auto':
@@ -218,6 +222,7 @@ kWidget.thumbEmbed({
                 playerVersion: 7,
                 embedType: config.embedType,
                 isPlaylist: config.isPlaylist,
+                isPath: config.isPath,
                 scriptUrl,
                 htmlContent,
                 embedParameters
@@ -228,6 +233,25 @@ kWidget.thumbEmbed({
                 case 'dynamic':
                     const widgetCode = config.widgetId ? `,
                           widgetId: "${config.widgetId}"` : '';
+                    if (config.isPath) {
+                        code = `<div id="kaltura_player_${rnd}" style="width: ${config.width};height: ${config.height}"></div>
+                    <script type="text/javascript" src="${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}"></script>
+                    <script type="text/javascript">
+                    try {
+                      var kalturaPlayer = PathKalturaPlayer.setup({
+                        targetId: "kaltura_player_${rnd}",
+                        provider: {
+                          partnerId: ${config.pid},
+                          uiConfId: ${config.uiConfId}${widgetCode}
+                        }
+                      });
+                      kalturaPlayer.loadMedia({playlistId: '${config.entryId}'});
+                    } catch (e) {
+                      console.error(e.message)
+                    }
+                  </script>`;
+                        break;
+                    }
                     code = config.isPlaylist ? `<div id="kaltura_player_${rnd}" style="width: ${config.width};height: ${config.height}"></div>
                     <script type="text/javascript" src="${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}"></script>
                     <script type="text/javascript">
@@ -309,7 +333,7 @@ kWidget.thumbEmbed({
                 case 'iframe':
                     const titleAttr = config.entryTitle ? `title="${escapeHtml(config.entryTitle)}"` : '';
                     const iframeWidget = config.widgetId ? `&config[provider]={"widgetId":"${config.widgetId}"}` : '';
-                    code = config.isPlaylist ? `<iframe type="text/javascript" src='${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}?iframeembed=true&playlist_id=${config.entryId}${iframeWidget}${config.playerConfig}' style="width: ${config.width}; height: ${config.height}" allowfullscreen webkitallowfullscreen mozAllowFullScreen allow="autoplay *; fullscreen *; encrypted-media *" frameborder="0" ${titleAttr}></iframe>` :
+                    code = config.isPlaylist ? `<iframe type="text/javascript" src='${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}?iframeembed=true&playlist_id=${config.entryId}${pathIframeType}${iframeWidget}${config.playerConfig}' style="width: ${config.width}; height: ${config.height}" allowfullscreen webkitallowfullscreen mozAllowFullScreen allow="autoplay *; fullscreen *; encrypted-media *" frameborder="0" ${titleAttr}></iframe>` :
                         `<iframe type="text/javascript" src='${config.serverUri}/p/${config.pid}/embedPlaykitJs/uiconf_id/${config.uiConfId}?iframeembed=true&entry_id=${config.entryId}${iframeWidget}${config.playerConfig}' style="width: ${config.width}; height: ${config.height}" allowfullscreen webkitallowfullscreen mozAllowFullScreen allow="autoplay *; fullscreen *; encrypted-media *" frameborder="0" ${titleAttr}></iframe>`;
                     break;
                 case 'auto':

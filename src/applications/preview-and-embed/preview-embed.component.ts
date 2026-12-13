@@ -7,7 +7,7 @@ import {AppAnalytics, AppAuthentication, BrowserService, ButtonType} from 'app-s
 import { subApplicationsConfig } from 'config/sub-applications';
 import { PreviewEmbedService, EmbedConfig, EmbedParams, escapeHtml } from './preview-and-embed.service';
 
-import {KalturaPlaylist, KalturaUiConfObjType, KalturaWidget} from 'kaltura-ngx-client';
+import {KalturaPlaylist, KalturaPlaylistType, KalturaUiConfObjType, KalturaWidget} from 'kaltura-ngx-client';
 import { KalturaMediaEntry } from 'kaltura-ngx-client';
 import { KalturaUiConfListResponse } from 'kaltura-ngx-client';
 import { KalturaUiConf } from 'kaltura-ngx-client';
@@ -63,6 +63,7 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
   public _showResponsive = true;
   public _showDee = true;
   public _widgetId = null;
+  public _isPath = false; // interactive video path (RAPT) playlist
   private formInitialized = false;
 
   public get _showEmberCode(): boolean {
@@ -82,7 +83,12 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
 
   ngOnInit(){
     this._playersSortBy = this._browserService.getFromLocalStorage('previewEmbed.sortBy') || 'updatedAt';
-    this._showShortLink = !this._permissionsService.hasPermission(KMCPermissions.FEATURE_DISABLE_PREVIEW_PAGE);
+    if (this.media instanceof KalturaPlaylist) {
+        const isRapt = (this.media.adminTags || '').split(',').indexOf('raptentry') > -1;
+        this._isPath = this.media.playlistType === KalturaPlaylistType.path || isRapt;
+    }
+    // the preview page loads playlists as a sequential playlist, which doesn't support interactive video paths
+    this._showShortLink = !this._isPath && !this._permissionsService.hasPermission(KMCPermissions.FEATURE_DISABLE_PREVIEW_PAGE);
     this.listPlayers();
     this.createWidgetId();
     this.createForm();
@@ -169,7 +175,7 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
     this._isBusy = true;
     this._blockerMessage = null;
 
-    this._previewEmbedService.listPlayers(isPlaylist).pipe(cancelOnDestroy(this)).subscribe(
+    this._previewEmbedService.listPlayers(isPlaylist, this._isPath).pipe(cancelOnDestroy(this)).subscribe(
         (res: KalturaUiConfListResponse) => {
           // create players array from returned UICong list. Remove V1 players. Include V3 players (no html5Url, special tag)
           res.objects.filter( (uiConf) => {
@@ -183,6 +189,18 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
               if (uiConf.tags && uiConf.tags.length){
                   const tags = uiConf.tags.split(',');
                   if (tags.indexOf('ott') > -1) {
+                      showPlayer = false;
+                  }
+                  // interactive video paths: exclude carousel playlist players
+                  if (this._isPath && tags.indexOf('playlist') > -1) {
+                      showPlayer = false;
+                  }
+              }
+              // interactive video paths: v7 video players only (no v2, audio or reels players)
+              // and only players bundled with the rapt plugin, which provides PathKalturaPlayer
+              if (this._isPath) {
+                  const isAudioOrReels = uiConf.objType === KalturaUiConfObjType.sap || uiConf.objType === KalturaUiConfObjType.reels;
+                  if (uiConf.html5Url || isAudioOrReels || !this.hasRaptPlugin(uiConf)) {
                       showPlayer = false;
                   }
               }
@@ -244,6 +262,17 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
     );
   }
 
+  // the player bundle is built from the versions in confVars: {"versions": {...}} or a flat {...} in older players
+  private hasRaptPlugin(uiConf: KalturaUiConf): boolean {
+      try {
+          const confVars = JSON.parse(uiConf.confVars || '{}') || {};
+          const versions = confVars.versions || confVars;
+          return !!(versions['playkit-rapt'] || versions['rapt']);
+      } catch (e) {
+          return false;
+      }
+  }
+
   private sortPlayers(sortBy){
     this._players.sort((a,b)=>{
       let val1 = sortBy === 'version' ? a.value.version : a.value.uiConf[sortBy];
@@ -282,6 +311,15 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
     const selectedEmbedType = this._previewForm.controls['selectedEmbedType'].value;
     this._embedTypes.push({"label": this._appLocalization.get("applications.embed.embedDynamic"), "value": "dynamic"});
     this._embedTypes.push({"label": this._appLocalization.get("applications.embed.embedIframe"), "value": "iframe"});
+    if (this._isPath) {
+      // interactive video paths support dynamic and iframe embed only
+      if (selectedEmbedType !== 'dynamic' && selectedEmbedType !== 'iframe') {
+        this._previewForm.patchValue({
+          selectedEmbedType: 'dynamic'
+        });
+      }
+      return;
+    }
     this._embedTypes.push({"label": this._appLocalization.get("applications.embed.embedAuto"), "value": "auto"});
     if (!this._isAudioPlayer) {
       this._embedTypes.push({"label": this._appLocalization.get("applications.embed.embedThumb"), "value": "thumb"}); // no thumb embed for playlists and v3 players
@@ -310,7 +348,8 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
           pid: this._appAuthentication.appUser.partnerId,
           serverUri: '',
           playerConfig: '',
-          isPlaylist: this.media instanceof KalturaPlaylist
+          isPlaylist: this.media instanceof KalturaPlaylist,
+          isPath: this._isPath
       }
       if (this._previewForm.controls['dee'].value === true && this._widgetId) {
           embedConfig.widgetId = this._widgetId;
@@ -463,7 +502,7 @@ export class PreviewEmbedDetailsComponent implements OnInit, AfterViewInit, OnDe
   }
 
   private createPreviewLink():void{
-      if (this._previewForm.controls['secured'].value === false) {
+      if (this._previewForm.controls['secured'].value === false || this._isPath) {
           return;
       }
       let url = '';

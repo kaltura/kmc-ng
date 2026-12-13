@@ -113,7 +113,7 @@ export class PlaylistsTableComponent implements AfterViewInit, OnInit, OnDestroy
             }
         ];
 
-        if (playlist.status !== KalturaEntryStatus.ready || playlist.isRapt || playlist.isPath) {
+        if (playlist.status !== KalturaEntryStatus.ready) {
             this._items.shift();
         } else {
             const hasEmbedPermission = this._permissionsService.hasPermission(KMCPermissions.PLAYLIST_EMBED_CODE);
