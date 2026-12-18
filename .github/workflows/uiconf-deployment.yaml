@@ -6,7 +6,7 @@ on:
 
 jobs:
   trigger-workflow:
-    runs-on: codebuild-ovp-lightweight-runner-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
     - name: Register Access Token
       id: register-access-token
