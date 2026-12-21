@@ -72,8 +72,10 @@
                           document.head.appendChild(script);
                           template.innerHTML = embedParams.htmlContent;
                           document.body.appendChild(template.content.firstChild);
+                          // interactive video paths are set up using the Path player constructor
+                          const playerConstructor = embedParams.isPath === true ? 'PathKalturaPlayer' : 'KalturaPlayer';
                           const intervalID = setInterval(() => {
-                              if (typeof window['KalturaPlayer'] !== "undefined") {
+                              if (typeof window[playerConstructor] !== "undefined") {
                                   clearInterval(intervalID);
                                   try {
                                       let playerOptions = {
@@ -101,8 +103,10 @@
                                           })
                                       }
                                       if (embedParams.embedType === 'dynamic') {
-                                          kPlayer = window['KalturaPlayer'].setup(playerOptions);
-                                          if (embedParams.isPlaylist === true) {
+                                          kPlayer = window[playerConstructor].setup(playerOptions);
+                                          if (embedParams.isPath === true) {
+                                              kPlayer['loadMedia']({playlistId: embedParams.embedParameters.entry_id});
+                                          } else if (embedParams.isPlaylist === true) {
                                               kPlayer['loadPlaylist']({playlistId: embedParams.embedParameters.entry_id});
                                           } else {
                                               kPlayer['loadMedia']({entryId: embedParams.embedParameters.entry_id});
