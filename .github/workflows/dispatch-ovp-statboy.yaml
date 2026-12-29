@@ -1,0 +1,67 @@
+name: Dispatch ovp-statboy workflow
+
+# Starts a workflow in kaltura/ovp-statboy with a 1-hour CI GitHub App token (the org refuses classic PATs).
+#
+# This repo is public, and public repos can't use actions from internal repos, so this repeats what
+# kaltura/ovp-pipelines/.github/actions/github-app-token does. If kmc-ng becomes internal/private, use that action.
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: "Workflow file name in ovp-statboy"
+        type: string
+        required: true
+      inputs:
+        description: "Inputs of that workflow, as a JSON object"
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: codebuild-ovp-runner-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      # The runner provides the App credentials as environment variables, which `with:` can't read directly
+      - name: Read GitHub App credentials from the runner
+        id: credentials
+        run: |
+          if [[ -z "${CI_RUNNER_CLIENTS_APP_CLIENT_ID:-}" || -z "${CI_RUNNER_CLIENTS_APP_PRIVATE_KEY:-}" ]]; then
+            echo "::error::CI_RUNNER_CLIENTS_APP_CLIENT_ID / CI_RUNNER_CLIENTS_APP_PRIVATE_KEY are not set on this runner"
+            exit 1
+          fi
+          # restore real newlines if the key is stored as one line with literal \n
+          key="${CI_RUNNER_CLIENTS_APP_PRIVATE_KEY//\\n/$'\n'}"
+          # logs of this repo are public: mask every line of the key before using it
+          while IFS= read -r line; do
+            if [[ -n "$line" ]]; then echo "::add-mask::${line}"; fi
+          done <<< "$key"
+          delim="KEY_$(openssl rand -hex 16)"
+          {
+            echo "client-id=${CI_RUNNER_CLIENTS_APP_CLIENT_ID}"
+            echo "private-key<<${delim}"
+            echo "$key"
+            echo "${delim}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ steps.credentials.outputs.client-id }}
+          private-key: ${{ steps.credentials.outputs.private-key }}
+          owner: kaltura
+          repositories: ovp-statboy
+          permission-actions: write
+
+      # gh exits non-zero on an HTTP error, so a refused dispatch fails the job
+      - name: Dispatch workflow
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          WORKFLOW: ${{ inputs.workflow }}
+          INPUTS: ${{ inputs.inputs }}
+        run: |
+          payload=$(jq -n --argjson inputs "$INPUTS" '{ref: "master", inputs: $inputs}')
+          gh api --method POST "repos/kaltura/ovp-statboy/actions/workflows/${WORKFLOW}/dispatches" --input - <<< "$payload"
+          echo "Dispatched ${WORKFLOW}: https://github.com/kaltura/ovp-statboy/actions/workflows/${WORKFLOW}" >> "$GITHUB_STEP_SUMMARY"
